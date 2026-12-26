@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Debian 12 base container: standalone Proxmox LXC installer.
 # Run as root on a Proxmox VE host. Creates an unprivileged container with SSH key
-# login, Tailscale, Claude Code, herdr and the GitHub CLI installed. Nothing is logged in.
+# login, Tailscale, Claude Code, herdr, the GitHub CLI, nvm with Node.js, and Cloudflare
+# Wrangler installed. Nothing is logged in.
 #
 #   SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you" bash debian-12-base.sh
 #
@@ -29,6 +30,10 @@ INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-1}"
 INSTALL_CLAUDE="${INSTALL_CLAUDE:-1}"
 INSTALL_HERDR="${INSTALL_HERDR:-1}"
 INSTALL_GH="${INSTALL_GH:-1}"
+INSTALL_NODE="${INSTALL_NODE:-1}" # nvm and Node.js
+INSTALL_WRANGLER="${INSTALL_WRANGLER:-1}"
+NVM_VERSION="${NVM_VERSION:-v0.42.0}"
+NODE_VERSION="${NODE_VERSION:-lts/*}" # anything "nvm install" accepts, such as 24
 # Required: your public key, which can then log in as root.
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
@@ -52,6 +57,9 @@ pvesm status --content rootdir | awk 'NR>1 && $3=="active"{print $1}' | grep -qx
   die "storage '$STORAGE' is not available for containers here. Set STORAGE (see: pvesm status --content rootdir)."
 [[ -n $SSH_PUBLIC_KEY ]] || die "set SSH_PUBLIC_KEY to your public key, for example the contents of ~/.ssh/id_ed25519.pub."
 ssh-keygen -lf - <<<"$SSH_PUBLIC_KEY" >/dev/null 2>&1 || die "SSH_PUBLIC_KEY is not a valid public key."
+if [[ $INSTALL_WRANGLER == 1 && $INSTALL_NODE != 1 ]]; then
+  die "Wrangler needs Node.js. Set INSTALL_WRANGLER=0 as well, or leave INSTALL_NODE on."
+fi
 NET="name=eth0,bridge=${BRIDGE},firewall=1,ip=${CT_IP}"
 if [[ $CT_IP != dhcp ]]; then
   [[ $CT_IP == */* ]] || die "CT_IP needs a prefix length, for example 192.168.1.50/24."
@@ -109,14 +117,16 @@ done
 # ----- software -----
 say "Installing software (a few minutes)"
 pct exec "$CTID" -- env INSTALL_TAILSCALE="$INSTALL_TAILSCALE" INSTALL_CLAUDE="$INSTALL_CLAUDE" \
-  INSTALL_HERDR="$INSTALL_HERDR" INSTALL_GH="$INSTALL_GH" bash -s <<'INSTALL'
+  INSTALL_HERDR="$INSTALL_HERDR" INSTALL_GH="$INSTALL_GH" \
+  INSTALL_NODE="$INSTALL_NODE" INSTALL_WRANGLER="$INSTALL_WRANGLER" \
+  NVM_VERSION="$NVM_VERSION" NODE_VERSION="$NODE_VERSION" bash -s <<'INSTALL'
 set -euo pipefail
 # pct exec leaves /usr/local out of PATH.
 export PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 apt-get -qq update
 apt-get -qq -y upgrade >/dev/null
-apt-get -qq -y install ca-certificates curl >/dev/null
+apt-get -qq -y install ca-certificates curl git >/dev/null
 
 if [[ $INSTALL_TAILSCALE == 1 ]]; then
   . /etc/os-release
@@ -148,6 +158,29 @@ if [[ $INSTALL_GH == 1 ]]; then
   apt-get -qq -y install gh >/dev/null
 fi
 
+if [[ $INSTALL_NODE == 1 ]]; then
+  # Node.js 26 needs libatomic, which the Debian image does not include.
+  apt-get -qq -y install libatomic1 >/dev/null
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" -o /tmp/nvm-install.sh
+  # Without NODE_VERSION, which would make the nvm installer install Node.js itself.
+  env -u NODE_VERSION PROFILE=/root/.bashrc bash /tmp/nvm-install.sh </dev/null >/dev/null
+  rm -f /tmp/nvm-install.sh
+  # In its own shell, because nvm does not support "set -u".
+  bash -ec '
+    . /root/.nvm/nvm.sh --no-use
+    nvm install --no-progress "$NODE_VERSION"
+    nvm alias default "$NODE_VERSION"
+    nvm use default
+    if [ "$INSTALL_WRANGLER" = 1 ]; then npm install --global --no-fund --no-audit wrangler; fi
+    # nvm only sets up Bash shells. These links cover services, cron and pct exec.
+    for tool in node npm npx wrangler; do
+      if [ -e "$NVM_BIN/$tool" ]; then ln -sf "$NVM_BIN/$tool" "/usr/local/bin/$tool"; fi
+    done
+  ' </dev/null
+  echo "Node.js $(node --version)"
+  if [[ $INSTALL_WRANGLER == 1 ]]; then echo "Wrangler $(wrangler --version </dev/null)"; fi
+fi
+
 apt-get -qq -y autoremove >/dev/null
 apt-get clean
 INSTALL
@@ -160,3 +193,4 @@ echo "    Host key:   $(pct exec "$CTID" -- ssh-keygen -lf /etc/ssh/ssh_host_ed2
 if [[ $INSTALL_TAILSCALE == 1 ]]; then echo "    Tailscale:  run 'tailscale up' in the container"; fi
 if [[ $INSTALL_CLAUDE == 1 ]]; then echo "    Claude:     run 'claude' in the container and sign in"; fi
 if [[ $INSTALL_GH == 1 ]]; then echo "    GitHub:     run 'gh auth login' in the container"; fi
+if [[ $INSTALL_WRANGLER == 1 ]]; then echo "    Cloudflare: run 'wrangler login' in the container"; fi

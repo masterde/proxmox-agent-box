@@ -4,14 +4,14 @@ Standalone scripts that create ready-to-use LXC containers on Proxmox VE. Run th
 
 ## Debian 12 base
 
-Creates an unprivileged Debian 12 container with SSH key login, [Tailscale](https://tailscale.com), [Claude Code](https://code.claude.com/docs), [herdr](https://herdr.dev) and the [GitHub CLI](https://cli.github.com). Nothing is logged in.
+Creates an unprivileged Debian 12 container with SSH key login, [Tailscale](https://tailscale.com), [Claude Code](https://code.claude.com/docs), [herdr](https://herdr.dev), the [GitHub CLI](https://cli.github.com), [nvm](https://github.com/nvm-sh/nvm) with the latest long-term Node.js, git and [Cloudflare Wrangler](https://developers.cloudflare.com/workers/wrangler/). Nothing is logged in.
 
 ```bash
 export SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you"
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/masterde/proxmox-agent-box/main/debian-12-base.sh)"
 ```
 
-It takes about 3 minutes and prints the container's address at the end.
+It takes a few minutes and prints the container's address at the end.
 
 Change a setting by exporting it first:
 
@@ -30,8 +30,10 @@ Change a setting by exporting it first:
 | `CT_IP`, `CT_GW` | `dhcp` | For a fixed address: `CT_IP=192.168.1.50/24` and `CT_GW=192.168.1.1` |
 | `CT_DNS` | `8.8.8.8 8.8.4.4` | |
 | `ONBOOT` | `0` | `1` starts the container with the host |
-| `INSTALL_TAILSCALE`, `INSTALL_CLAUDE`, `INSTALL_HERDR`, `INSTALL_GH` | `1` | `0` skips that tool |
+| `INSTALL_TAILSCALE`, `INSTALL_CLAUDE`, `INSTALL_HERDR`, `INSTALL_GH`, `INSTALL_NODE`, `INSTALL_WRANGLER` | `1` | `0` skips that tool. Wrangler needs Node.js. |
+| `NODE_VERSION` | `lts/*` | Any version `nvm install` accepts, such as `24` |
+| `NVM_VERSION` | `v0.42.0` | |
 
 If something fails, the container is left in place so you can look inside, and the script prints how to remove it.
 
-The script downloads and runs the official Claude Code and herdr installers inside the container.
+The script downloads and runs the official Claude Code, herdr and nvm installers inside the container.
