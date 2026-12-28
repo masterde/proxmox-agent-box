@@ -34,7 +34,7 @@ INSTALL_NODE="${INSTALL_NODE:-1}" # nvm and Node.js
 INSTALL_WRANGLER="${INSTALL_WRANGLER:-1}"
 NVM_VERSION="${NVM_VERSION:-v0.42.0}"
 NODE_VERSION="${NODE_VERSION:-lts/*}" # anything "nvm install" accepts, such as 24
-# Required: your public key, which can then log in as root.
+# Your public key, which can then log in as root. Asked for if empty.
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
 say() { echo "==> $*"; }
@@ -55,6 +55,10 @@ CTID="${CTID:-$(pvesh get /cluster/nextid)}"
 pvesh get /cluster/nextid --vmid "$CTID" >/dev/null 2>&1 || die "ID $CTID is already used. Set CTID to a free one."
 pvesm status --content rootdir | awk 'NR>1 && $3=="active"{print $1}' | grep -qxF -- "$STORAGE" ||
   die "storage '$STORAGE' is not available for containers here. Set STORAGE (see: pvesm status --content rootdir)."
+if [[ -z $SSH_PUBLIC_KEY && -t 0 ]]; then
+  echo "Paste the public key that may log in as root (for example the contents of ~/.ssh/id_ed25519.pub):"
+  read -r SSH_PUBLIC_KEY
+fi
 [[ -n $SSH_PUBLIC_KEY ]] || die "set SSH_PUBLIC_KEY to your public key, for example the contents of ~/.ssh/id_ed25519.pub."
 ssh-keygen -lf - <<<"$SSH_PUBLIC_KEY" >/dev/null 2>&1 || die "SSH_PUBLIC_KEY is not a valid public key."
 if [[ $INSTALL_WRANGLER == 1 && $INSTALL_NODE != 1 ]]; then

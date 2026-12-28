@@ -7,17 +7,20 @@ Standalone scripts that create ready-to-use LXC containers on Proxmox VE. Run th
 Creates an unprivileged Debian 12 container with SSH key login, [Tailscale](https://tailscale.com), [Claude Code](https://code.claude.com/docs), [herdr](https://herdr.dev), the [GitHub CLI](https://cli.github.com), [nvm](https://github.com/nvm-sh/nvm) with the latest long-term Node.js, git and [Cloudflare Wrangler](https://developers.cloudflare.com/workers/wrangler/). Nothing is logged in.
 
 ```bash
-export SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you"
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/masterde/proxmox-agent-box/main/debian-12-base.sh)"
+curl -fsSL https://raw.githubusercontent.com/masterde/proxmox-agent-box/main/install.sh | sh
 ```
 
-It takes a few minutes and prints the container's address at the end.
+It asks for your SSH public key, takes a few minutes and prints the container's address at the end.
 
-Change a setting by exporting it first:
+Put any settings before `sh`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/masterde/proxmox-agent-box/main/install.sh | CT_NAME=my-agent CORES=2 sh
+```
 
 | Setting | Default | |
 |---|---|---|
-| `SSH_PUBLIC_KEY` | none | Required. This key can log in as root. |
+| `SSH_PUBLIC_KEY` | asked for | This key can log in as root. Set it to skip the question. |
 | `CTID` | next free ID | |
 | `CT_NAME` | `debian-12-base` | |
 | `CORES` | `4` | |
