@@ -1,11 +1,11 @@
 #!/bin/sh
 # Creates an unprivileged Debian 12 container on Proxmox VE and sets it up with install.sh.
-# Run as root in the Proxmox host's shell:
+# install.sh runs this by itself on a Proxmox host, so there is no need to run it directly:
 #
-#   curl -fsSL https://machine.xyz.dev/proxmox.sh | sh
+#   curl -fsSL https://machine.xyz.dev/install.sh | sh
 #
 # Settings go before "sh", for example:
-#   curl -fsSL https://machine.xyz.dev/proxmox.sh | CT_NAME=my-agent CORES=2 sh
+#   curl -fsSL https://machine.xyz.dev/install.sh | CT_NAME=my-agent CORES=2 sh
 #
 # The INSTALL_*, NODE_VERSION, NVM_VERSION and FLEETTOP_HUB settings of install.sh work too.
 set -eu
@@ -52,7 +52,7 @@ main() {
   # ----- checks -----
   [ "$(id -u)" -eq 0 ] || die "run this as root on the Proxmox host."
   for cmd in pct pveam pvesm pvesh; do
-    command -v "$cmd" >/dev/null 2>&1 || die "$cmd not found. This is for a Proxmox VE host. On any other Debian 12 machine, use install.sh."
+    command -v "$cmd" >/dev/null 2>&1 || die "$cmd not found. This is for a Proxmox VE host. Anywhere else, use install.sh."
   done
   CTID="${CTID:-$(pvesh get /cluster/nextid)}"
   printf '%s' "$CTID" | grep -Eqx '[0-9]+' || die "CTID must be a number."

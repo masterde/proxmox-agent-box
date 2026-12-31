@@ -2,40 +2,28 @@
 
 Sets up a Debian 12 machine for coding agents, with one command. It installs [Tailscale](https://tailscale.com), [Claude Code](https://code.claude.com/docs), [herdr](https://herdr.dev), the [GitHub CLI](https://cli.github.com), [git-identity](https://github.com/masterde/git-identity), git, [nvm](https://github.com/nvm-sh/nvm) with the latest long-term Node.js, and [Cloudflare Wrangler](https://developers.cloudflare.com/workers/wrangler/). Nothing is logged in.
 
-| You want | Run it in |
-|---|---|
-| A new container with everything installed | The Proxmox host's shell |
-| The tools on a Debian 12 machine you already have | That machine's shell, as root |
-
-## New Proxmox container
-
-In the Proxmox host's shell:
-
-```bash
-curl -fsSL https://machine.xyz.dev/proxmox.sh | sh
-```
-
-It asks for your SSH public key, creates an unprivileged Debian 12 container, installs the tools in it and prints its address. It takes a few minutes.
-
-## Existing Debian 12 machine
-
-As root on that machine:
+As root:
 
 ```bash
 curl -fsSL https://machine.xyz.dev/install.sh | sh
 ```
 
-The tools are installed for root. On a Proxmox host this stops without changing anything, so that the tools don't end up on the host itself.
+It takes a few minutes, and works out where it is:
+
+| Where you run it | What it does |
+|---|---|
+| A Proxmox host's shell | Asks for your SSH public key, creates an unprivileged Debian 12 container, installs the tools in it and prints its address. Nothing is installed on the host itself. |
+| Any other Debian 12 machine | Installs the tools on that machine, for root. |
 
 ## Settings
 
 Put any settings before `sh`:
 
 ```bash
-curl -fsSL https://machine.xyz.dev/proxmox.sh | CT_NAME=my-agent CORES=2 sh
+curl -fsSL https://machine.xyz.dev/install.sh | CT_NAME=my-agent CORES=2 sh
 ```
 
-Both scripts:
+Tools:
 
 | Setting | Default | |
 |---|---|---|
@@ -44,7 +32,7 @@ Both scripts:
 | `NVM_VERSION` | `v0.42.0` | |
 | `FLEETTOP_HUB` | empty | Address of your fleettop hub, such as `http://my-hub:9300`. See below. |
 
-`proxmox.sh` only:
+New container, on a Proxmox host only:
 
 | Setting | Default | |
 |---|---|---|
@@ -71,6 +59,6 @@ If you run a fleettop hub to monitor your machines, set `FLEETTOP_HUB`. The inst
 
 ## Notes
 
-If `proxmox.sh` fails after creating the container, the container is left in place so you can look inside, and the script prints how to remove it.
+If setup fails after the container is created, the container is left in place so you can look inside, and the installer prints how to remove it.
 
-The scripts download and run the official Claude Code, herdr, git-identity and nvm installers.
+The installer downloads and runs the official Claude Code, herdr, git-identity and nvm installers.

@@ -1,14 +1,13 @@
 #!/bin/sh
 # Sets up a Debian 12 machine for coding agents: Tailscale, Claude Code, herdr, the GitHub
 # CLI, git-identity, nvm with Node.js, and Cloudflare Wrangler. Nothing is logged in.
-# Run as root on the machine itself:
+# On a Proxmox VE host it creates a new Debian 12 container and sets that up instead.
+# Run as root:
 #
 #   curl -fsSL https://machine.xyz.dev/install.sh | sh
 #
 # Settings go before "sh", for example:
 #   curl -fsSL https://machine.xyz.dev/install.sh | INSTALL_WRANGLER=0 sh
-#
-# On a Proxmox VE host, use proxmox.sh instead. It creates a container and runs this in it.
 set -eu
 
 # ----- settings (override from the environment) -----
@@ -27,6 +26,7 @@ NODE_VERSION="${NODE_VERSION:-lts/*}" # anything "nvm install" accepts, such as 
 FLEETTOP_HUB="${FLEETTOP_HUB:-}"
 # 1 also upgrades every installed package. proxmox.sh does this for new containers.
 UPGRADE="${UPGRADE:-0}"
+BASE_URL="${BASE_URL:-https://machine.xyz.dev}"
 
 say() { echo "==> $*"; }
 die() {
@@ -46,12 +46,17 @@ link() {
 
 # In a function, so a download that is cut short runs nothing.
 main() {
-  if command -v pct >/dev/null 2>&1; then
-    die "this is a Proxmox host, and this script would install everything on the host itself.
-To create a container with the tools in it, run:
-  curl -fsSL https://machine.xyz.dev/proxmox.sh | sh"
-  fi
   [ "$(id -u)" -eq 0 ] || die "run this as root."
+  if command -v pct >/dev/null 2>&1; then
+    # Never on the host itself. proxmox.sh creates a container and runs this script in it.
+    say "This is a Proxmox host, so the tools go in a new container"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 130' INT TERM
+    curl -fsSL "$BASE_URL/proxmox.sh" -o "$tmp/proxmox.sh"
+    sh "$tmp/proxmox.sh"
+    return
+  fi
   [ -r /etc/os-release ] || die "this needs Debian 12."
   # shellcheck source=/dev/null
   . /etc/os-release
