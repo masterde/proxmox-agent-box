@@ -17,8 +17,8 @@ CORES="${CORES:-4}"
 RAM_MB="${RAM_MB:-8192}"
 SWAP_MB="${SWAP_MB:-8192}"
 DISK_GB="${DISK_GB:-20}"
-STORAGE="${STORAGE:-local-lvm}"
-TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
+STORAGE="${STORAGE:-}"                   # container disk; empty = local-lvm, or what this host has
+TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-}" # Debian image; empty = local, or what this host has
 BRIDGE="${BRIDGE:-vmbr0}"
 CT_IP="${CT_IP:-dhcp}" # or an address such as 192.168.1.50/24, with CT_GW
 CT_GW="${CT_GW:-}"
@@ -34,6 +34,24 @@ say() { echo "==> $*"; }
 die() {
   echo "Error: $*" >&2
   exit 1
+}
+
+# pick_storage <content> <preferred> <GB needed>: prints the preferred storage if it is active
+# and has room, otherwise the one with the most free space, network storage last.
+pick_storage() {
+  pvesm status --content "$1" | awk -v want="$2" -v need="$3" '
+    NR > 1 && $3 == "active" && $6 >= need * 1048576 {
+      rank = 2
+      if ($2 ~ /^(nfs|cifs|cephfs|rbd|glusterfs|iscsi|iscsidirect|zfs)$/) rank = 1
+      if ($1 == want) rank = 3
+      if (rank > best || (rank == best && $6 > room)) { best = rank; room = $6; name = $1 }
+    }
+    END { print name }'
+}
+
+# has_storage <content> <name>
+has_storage() {
+  pvesm status --content "$1" | awk 'NR>1 && $3=="active"{print $1}' | grep -qxF -- "$2"
 }
 
 tmp=""
@@ -59,8 +77,15 @@ main() {
   printf '%s' "$CT_NAME" | grep -Eqx '[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?' || die "CT_NAME may only use letters, numbers and hyphens."
   # Asks the whole cluster, not just this node.
   pvesh get /cluster/nextid --vmid "$CTID" >/dev/null 2>&1 || die "ID $CTID is already used. Set CTID to a free one."
-  pvesm status --content rootdir | awk 'NR>1 && $3=="active"{print $1}' | grep -qxF -- "$STORAGE" ||
-    die "storage '$STORAGE' is not available for containers here. Set STORAGE (see: pvesm status --content rootdir)."
+  printf '%s' "$DISK_GB" | grep -Eqx '[0-9]+' || die "DISK_GB must be a whole number."
+  STORAGE="${STORAGE:-$(pick_storage rootdir local-lvm "$DISK_GB")}"
+  [ -n "$STORAGE" ] || die "no storage here can hold a $DISK_GB GB container. Set a smaller DISK_GB, or allow containers on a storage (see: pvesm status --content rootdir)."
+  has_storage rootdir "$STORAGE" ||
+    die "storage '$STORAGE' is not available for containers here. Set STORAGE to another one, or leave it empty (see: pvesm status --content rootdir)."
+  TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-$(pick_storage vztmpl local 1)}"
+  [ -n "$TEMPLATE_STORAGE" ] || die "no storage here can hold the Debian image. Allow container templates on one (see: pvesm status --content vztmpl)."
+  has_storage vztmpl "$TEMPLATE_STORAGE" ||
+    die "storage '$TEMPLATE_STORAGE' cannot hold container templates here. Set TEMPLATE_STORAGE to another one, or leave it empty (see: pvesm status --content vztmpl)."
   if [ "${INSTALL_WRANGLER:-1}" = 1 ] && [ "${INSTALL_NODE:-1}" != 1 ]; then
     die "Wrangler needs Node.js. Set INSTALL_WRANGLER=0 as well, or leave INSTALL_NODE on."
   fi
@@ -101,7 +126,7 @@ main() {
     pveam download "$TEMPLATE_STORAGE" "$image"
   fi
 
-  say "Creating container $CTID ($CT_NAME)"
+  say "Creating container $CTID ($CT_NAME) on storage $STORAGE"
   pct create "$CTID" "${TEMPLATE_STORAGE}:vztmpl/${image}" \
     --hostname "$CT_NAME" --ostype debian --unprivileged 1 --features nesting=1 \
     --cores "$CORES" --memory "$RAM_MB" --swap "$SWAP_MB" \

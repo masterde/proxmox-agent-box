@@ -42,8 +42,8 @@ New container, on a Proxmox host only:
 | `CORES` | `4` | |
 | `RAM_MB`, `SWAP_MB` | `8192` | |
 | `DISK_GB` | `20` | |
-| `STORAGE` | `local-lvm` | Where the container's disk goes |
-| `TEMPLATE_STORAGE` | `local` | Where the Debian image is downloaded |
+| `STORAGE` | picked for you | Where the container's disk goes: `local-lvm` if the host has it, otherwise the storage with the most free space |
+| `TEMPLATE_STORAGE` | picked for you | Where the Debian image is downloaded: `local` if the host has it |
 | `BRIDGE` | `vmbr0` | |
 | `CT_IP`, `CT_GW` | `dhcp` | For a fixed address: `CT_IP=192.168.1.50/24` and `CT_GW=192.168.1.1` |
 | `CT_DNS` | `8.8.8.8 8.8.4.4` | |
