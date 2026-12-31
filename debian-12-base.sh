@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Debian 12 base container: standalone Proxmox LXC installer.
 # Run as root on a Proxmox VE host. Creates an unprivileged container with SSH key
-# login, Tailscale, Claude Code, herdr, the GitHub CLI, nvm with Node.js, and Cloudflare
-# Wrangler installed. Nothing is logged in.
+# login, Tailscale, Claude Code, herdr, the GitHub CLI, git-identity, nvm with Node.js, and
+# Cloudflare Wrangler installed. Nothing is logged in.
 #
 #   SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you" bash debian-12-base.sh
 #
@@ -30,10 +30,15 @@ INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-1}"
 INSTALL_CLAUDE="${INSTALL_CLAUDE:-1}"
 INSTALL_HERDR="${INSTALL_HERDR:-1}"
 INSTALL_GH="${INSTALL_GH:-1}"
+INSTALL_GIT_IDENTITY="${INSTALL_GIT_IDENTITY:-1}"
 INSTALL_NODE="${INSTALL_NODE:-1}" # nvm and Node.js
 INSTALL_WRANGLER="${INSTALL_WRANGLER:-1}"
 NVM_VERSION="${NVM_VERSION:-v0.42.0}"
 NODE_VERSION="${NODE_VERSION:-lts/*}" # anything "nvm install" accepts, such as 24
+# Address of your fleettop hub, such as http://my-hub:9300. If set, the command that adds the
+# container to it is printed at the end. Not run here, because the hub is usually only
+# reachable once the container is logged in to Tailscale.
+FLEETTOP_HUB="${FLEETTOP_HUB:-}"
 # Your public key, which can then log in as root. Asked for if empty.
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
@@ -64,6 +69,9 @@ ssh-keygen -lf - <<<"$SSH_PUBLIC_KEY" >/dev/null 2>&1 || die "SSH_PUBLIC_KEY is 
 if [[ $INSTALL_WRANGLER == 1 && $INSTALL_NODE != 1 ]]; then
   die "Wrangler needs Node.js. Set INSTALL_WRANGLER=0 as well, or leave INSTALL_NODE on."
 fi
+FLEETTOP_HUB="${FLEETTOP_HUB%/}"
+[[ -z $FLEETTOP_HUB || $FLEETTOP_HUB =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] ||
+  die "FLEETTOP_HUB must look like http://my-hub:9300."
 NET="name=eth0,bridge=${BRIDGE},firewall=1,ip=${CT_IP}"
 if [[ $CT_IP != dhcp ]]; then
   [[ $CT_IP == */* ]] || die "CT_IP needs a prefix length, for example 192.168.1.50/24."
@@ -121,7 +129,7 @@ done
 # ----- software -----
 say "Installing software (a few minutes)"
 pct exec "$CTID" -- env INSTALL_TAILSCALE="$INSTALL_TAILSCALE" INSTALL_CLAUDE="$INSTALL_CLAUDE" \
-  INSTALL_HERDR="$INSTALL_HERDR" INSTALL_GH="$INSTALL_GH" \
+  INSTALL_HERDR="$INSTALL_HERDR" INSTALL_GH="$INSTALL_GH" INSTALL_GIT_IDENTITY="$INSTALL_GIT_IDENTITY" \
   INSTALL_NODE="$INSTALL_NODE" INSTALL_WRANGLER="$INSTALL_WRANGLER" \
   NVM_VERSION="$NVM_VERSION" NODE_VERSION="$NODE_VERSION" bash -s <<'INSTALL'
 set -euo pipefail
@@ -162,6 +170,14 @@ if [[ $INSTALL_GH == 1 ]]; then
   apt-get -qq -y install gh >/dev/null
 fi
 
+if [[ $INSTALL_GIT_IDENTITY == 1 ]]; then
+  curl -fsSL https://raw.githubusercontent.com/masterde/git-identity/main/install.sh -o /tmp/git-identity-install.sh
+  bash /tmp/git-identity-install.sh </dev/null
+  rm -f /tmp/git-identity-install.sh
+  # Also lets git find it as "git identity" and as a credential helper in every shell.
+  ln -sf /root/.local/bin/git-identity /usr/local/bin/git-identity
+fi
+
 if [[ $INSTALL_NODE == 1 ]]; then
   # Node.js 26 needs libatomic, which the Debian image does not include.
   apt-get -qq -y install libatomic1 >/dev/null
@@ -196,5 +212,13 @@ echo "    Log in:     ssh root@${IP:-<address>}"
 echo "    Host key:   $(pct exec "$CTID" -- ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}')"
 if [[ $INSTALL_TAILSCALE == 1 ]]; then echo "    Tailscale:  run 'tailscale up' in the container"; fi
 if [[ $INSTALL_CLAUDE == 1 ]]; then echo "    Claude:     run 'claude' in the container and sign in"; fi
-if [[ $INSTALL_GH == 1 ]]; then echo "    GitHub:     run 'gh auth login' in the container"; fi
+if [[ $INSTALL_GIT_IDENTITY == 1 ]]; then
+  echo "    GitHub:     run 'git identity --agent --email <your email>' inside each clone"
+elif [[ $INSTALL_GH == 1 ]]; then
+  echo "    GitHub:     run 'gh auth login' in the container"
+fi
 if [[ $INSTALL_WRANGLER == 1 ]]; then echo "    Cloudflare: run 'wrangler login' in the container"; fi
+if [[ -n $FLEETTOP_HUB ]]; then
+  echo "    fleettop:   after 'tailscale up', run this in the container, then click Add on the dashboard:"
+  echo "                curl -fsSL $FLEETTOP_HUB/install.sh | sh"
+fi
